@@ -43,6 +43,10 @@ MARKETS: dict[str, Market] = {
 
 MAIN = "main"
 
+# Tracking ids that already exist in the AliExpress account; the API refuses unknown ones and can't create them.
+# A channel's own tracking id wins over these; other platforms use ALI_TRACKING_ID.
+PLATFORM_TRACKING: dict[str, str] = {"telegram": "telegram"}
+
 # Channel category -> AliExpress first-level category ids (from aliexpress.affiliate.category.get).
 CATEGORIES: dict[str, tuple[str, ...]] = {
     "Electronics & Technology": ("44", "509", "7", "202192403"),

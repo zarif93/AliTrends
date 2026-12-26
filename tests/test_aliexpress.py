@@ -93,3 +93,18 @@ def test_parse_order_amounts_in_cents():
 def test_zero_boost_uses_the_base_commission(hot, base, expected):
     p = Product.from_api({**RAW, "hot_product_commission_rate": hot, "commission_rate": base})
     assert p.commission_rate == expected
+
+
+def test_sub_id_marks_affiliate_links_only():
+    from alitrends.aliexpress import with_sub_id
+    short = "https://s.click.aliexpress.com/e/_abc"
+    assert with_sub_id(short, "English/Toys & Kids", "facebook") == f"{short}?cn=English-Toys-Kids&cv=facebook"
+    assert with_sub_id(f"{short}?a=1", "Hebrew/main", "telegram") == f"{short}?a=1&cn=Hebrew-main&cv=telegram"
+    assert with_sub_id("https://www.aliexpress.com/item/1.html", "Hebrew/main", "telegram").endswith("/1.html")
+
+
+@pytest.mark.parametrize("raw, expected", [("{}", None), (None, None), ({}, None), ('{"cn":"a"}', '{"cn":"a"}'),
+                                           ({"cn": "a"}, '{"cn": "a"}')])
+def test_order_sub_id(raw, expected):
+    from alitrends.aliexpress import parse_order
+    assert parse_order({"order_id": 1, "custom_parameters": raw})["sub_id"] == expected

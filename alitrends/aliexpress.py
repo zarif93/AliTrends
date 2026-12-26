@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import re
 import time
@@ -10,6 +11,7 @@ from datetime import datetime
 from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import requests
 
@@ -220,6 +222,16 @@ class AliExpressClient:
         return [replace(p, hot=True) for p in products] if hot else products
 
 
+def with_sub_id(link: str, channel_key: str, platform: str) -> str:
+    """Mark an affiliate link with where it was posted; AliExpress passes cn/cv on to the product page."""
+    url = urlsplit(link)
+    if url.hostname != "s.click.aliexpress.com":
+        return link
+    channel = re.sub(r"[^A-Za-z0-9]+", "-", channel_key).strip("-")
+    marks = urlencode({"cn": channel, "cv": platform})
+    return urlunsplit(url._replace(query=f"{url.query}&{marks}" if url.query else marks))
+
+
 _ITEM_ID = re.compile(r"/item/(?:[^/]*?/)?(\d{6,})\.html|[?&](?:productIds?|itemId)=(\d{6,})")
 
 
@@ -245,6 +257,14 @@ def product_id_from_url(url: str, session: requests.Session | None = None) -> st
             if match:
                 break
     return next((g for g in match.groups() if g), None) if match else None
+
+
+def _sub_id(value: Any) -> str | None:
+    """An order's custom_parameters as text; "{}" means the link carried none."""
+    if isinstance(value, dict):
+        value = json.dumps(value, ensure_ascii=False) if value else None
+    text = str(value or "").strip()
+    return text if text not in ("", "{}") else None
 
 
 def parse_order(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -277,4 +297,5 @@ def parse_order(raw: dict[str, Any]) -> dict[str, Any] | None:
         "commission": number("estimated_paid_commission", "estimated_finished_commission", "paid_commission",
                              "commission", "estimated_commission"),
         "created_time": raw.get("created_time") or raw.get("paid_time") or "",
+        "sub_id": _sub_id(raw.get("custom_parameters")),
     }

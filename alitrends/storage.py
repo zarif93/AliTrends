@@ -128,7 +128,8 @@ CREATE TABLE IF NOT EXISTS orders (
     paid_amount  REAL,
     commission   REAL,
     created_time TEXT,
-    updated_at   TEXT NOT NULL
+    updated_at   TEXT NOT NULL,
+    sub_id       TEXT                   -- custom_parameters: which channel/platform link was used
 );
 
 CREATE TABLE IF NOT EXISTS login_attempts (
@@ -166,7 +167,23 @@ class Storage:
         self._con.execute("PRAGMA foreign_keys=ON")
         self._con.execute("PRAGMA busy_timeout=15000")
         self._con.executescript(SCHEMA)
+        self._add_order_sub_id()
         self._fix_order_cents()
+
+    def _add_order_sub_id(self) -> None:
+        """Databases created before 2026-12-27 have no orders.sub_id column."""
+        def missing() -> bool:
+            return "sub_id" not in {r["name"] for r in self._con.execute("PRAGMA table_info(orders)")}
+        if not missing():
+            return
+        self._con.execute("BEGIN IMMEDIATE")  # the bot and the panel may open the database at the same moment
+        try:
+            if missing():
+                self._con.execute("ALTER TABLE orders ADD COLUMN sub_id TEXT")
+            self._con.commit()
+        except Exception:
+            self._con.rollback()
+            raise
 
     def _fix_order_cents(self) -> None:
         """One-off: orders synced before 2026-10-13 kept order.list's cent amounts as if they were dollars."""
@@ -656,11 +673,13 @@ class Storage:
             for o in orders:
                 self._con.execute(
                     "INSERT INTO orders (order_key, order_id, tracking_id, product_id, status, currency, paid_amount,"
-                    " commission, created_time, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    " commission, created_time, updated_at, sub_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     " ON CONFLICT (order_key) DO UPDATE SET status = excluded.status, paid_amount = excluded.paid_amount,"
-                    " commission = excluded.commission, currency = excluded.currency, updated_at = excluded.updated_at",
+                    " commission = excluded.commission, currency = excluded.currency, updated_at = excluded.updated_at,"
+                    " sub_id = COALESCE(excluded.sub_id, sub_id)",
                     (o["order_key"], o["order_id"], o["tracking_id"], o.get("product_id"), o.get("status"),
-                     o.get("currency"), o.get("paid_amount"), o.get("commission"), o.get("created_time"), _iso()))
+                     o.get("currency"), o.get("paid_amount"), o.get("commission"), o.get("created_time"), _iso(),
+                     o.get("sub_id")))
         return len(orders)
 
     def commission_by_tracking(self, since: datetime) -> list[dict]:

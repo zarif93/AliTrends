@@ -35,9 +35,10 @@
 <section class="card">
   <h2>הזמנות אחרונות</h2>
   <div class="table-wrap"><table>
-    <tr><th>תאריך</th><th>Tracking</th><th>מוצר</th><th>סטטוס</th><th>סכום</th><th>עמלה</th></tr>
+    <tr><th>תאריך</th><th>Tracking</th><th>מקור</th><th>מוצר</th><th>סטטוס</th><th>סכום</th><th>עמלה</th></tr>
     {% for o in orders %}
     <tr><td>{{ o.created_time }}</td><td class="mono" dir="ltr">{{ o.tracking_id }}</td>
+      <td class="mono" dir="ltr">{{ o.sub_id or "—" }}</td>
       <td>{% if o.product_id %}<a href="https://www.aliexpress.com/item/{{ o.product_id }}.html" target="_blank" rel="noopener noreferrer">{{ o.product_id }}</a>{% endif %}</td>
       <td>{{ o.status }}</td><td>{{ o.paid_amount }} {{ o.currency }}</td><td>{{ o.commission }} {{ o.currency }}</td></tr>
     {% endfor %}

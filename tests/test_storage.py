@@ -140,3 +140,16 @@ def test_old_cent_amounts_are_fixed_once(tmp_path):
         s = Storage(path)
         assert s.recent_orders()[0]["paid_amount"] == 3.82 and s.recent_orders()[0]["commission"] == 0.26
         s.close()
+
+
+def test_orders_sub_id_column_is_added_and_kept(tmp_path):
+    path = str(tmp_path / "old.db")
+    s = Storage(path)
+    s._con.execute("ALTER TABLE orders DROP COLUMN sub_id")  # as created by the old code
+    s.close()
+    s = Storage(path)
+    order = {"order_key": "1", "order_id": "1", "tracking_id": "t", "sub_id": "x"}
+    s.upsert_orders([order])
+    s.upsert_orders([{**order, "sub_id": None}])
+    assert s.recent_orders()[0]["sub_id"] == "x"
+    s.close()

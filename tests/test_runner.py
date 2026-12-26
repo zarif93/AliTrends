@@ -217,3 +217,24 @@ def test_facebook_daily_limit_spreads_posts(bot):
     bot.tuning = Tuning(post_delay_seconds=0, shabbat_enabled=False, facebook_posts_per_day=0)
     bot.run_cycle()
     assert len(bot.platforms["facebook"].posts) == 3  # 0 = no limit
+
+
+@pytest.mark.parametrize("own_id, telegram_id", [(None, "telegram"), ("he_main", "picked")])
+def test_links_tell_channel_and_platform(bot, own_id, telegram_id):
+    class Source(FakeSource):
+        def with_link(self, product, tracking_id=None):
+            return replace(product, promotion_link=f"https://s.click.aliexpress.com/e/{tracking_id}")
+
+    class Links(FakePlatform):
+        def publish(self, target, product, text, market):
+            self.posts.append(product.promotion_link)
+            return "1"
+
+    bot.source = Source(replace(PRODUCT, promotion_link="https://s.click.aliexpress.com/e/picked"))
+    bot.platforms = {"telegram": Links("telegram"), "facebook": Links("facebook")}
+    add_channel(bot, tracking_id=own_id)
+    bot.reload()
+    bot.run_cycle()
+    base = "https://s.click.aliexpress.com/e"
+    assert bot.platforms["telegram"].posts == [f"{base}/{telegram_id}?cn=Hebrew-main&cv=telegram"]
+    assert bot.platforms["facebook"].posts == [f"{base}/picked?cn=Hebrew-main&cv=facebook"]

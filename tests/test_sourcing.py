@@ -190,3 +190,12 @@ def test_price_range_keeps_the_rating_and_sales_filters(storage):
     client = FakeClient([priced("ok", "30"), priced("bad", "30", rating=3.0), priced("few", "30", sales=5)])
     source = ProductSource(client, storage, pool_ttl=3600, cooldown_days=7, price_range=(20, 60))
     assert [p.product_id for p in source.pool(MARKET, CATEGORY)] == ["ok"]
+
+
+def test_unknown_tracking_id_keeps_a_paying_link(storage):
+    class RefusingClient(FakeClient):
+        def short_link(self, url, tracking_id=None):
+            return url if tracking_id else f"{url}/default"  # what the client does when the API refuses the id
+
+    source = ProductSource(RefusingClient([]), storage, pool_ttl=3600, cooldown_days=7)
+    assert source.with_link(make("9"), "nope").promotion_link == "link/default"

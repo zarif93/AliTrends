@@ -12,13 +12,13 @@ import logging
 import os
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from logging.handlers import RotatingFileHandler
 from typing import Any
 
-from .aliexpress import AliExpressClient, AliExpressError, Product, parse_order, product_id_from_url
-from .config import Channel, Secrets, Target, Tuning, legacy_channels_from_env, legacy_tuning_from_env
+from .aliexpress import AliExpressClient, AliExpressError, Product, parse_order, product_id_from_url, with_sub_id
+from .config import PLATFORM_TRACKING, Channel, Secrets, Target, Tuning, legacy_channels_from_env, legacy_tuning_from_env
 from .copywriter import Copywriter, CopyError
 from .platforms import PLATFORM_CLASSES, Platform, PublishError, TelegramPublisher, build_platforms, platform_label
 from .render import render
@@ -259,6 +259,13 @@ class Bot:
             return False
         return True
 
+    def _linked(self, product: Product, channel: Channel, platform: str) -> Product:
+        """The product with a link that tells which channel and platform a sale came from."""
+        tracking_id = PLATFORM_TRACKING.get(platform)
+        if tracking_id and not channel.tracking_id and not self.dry_run:
+            product = self.source.with_link(product, tracking_id)
+        return replace(product, promotion_link=with_sub_id(product.promotion_link, channel.key, platform))
+
     def _process(self, channel: Channel, report: CycleReport, product: Product | None = None) -> bool:
         market = channel.market
         targets = [t for t in channel.live_targets if self._usable(t) and self._within_daily_limit(channel, t)]
@@ -277,9 +284,10 @@ class Bot:
             self._error(report, channel.key, str(exc))
             return False
 
-        posted = False
+        posted, picked = False, product
         for target in targets:
             platform = self.platforms[target.platform]
+            product = self._linked(picked, channel, target.platform)
             text = render(product, copy, market, target.platform)
             if self.dry_run:
                 print(f"\n===== [{target.platform}] {channel.key} -> {product.product_id}\n{text}\n")

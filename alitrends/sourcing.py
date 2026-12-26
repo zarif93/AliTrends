@@ -174,7 +174,10 @@ class ProductSource:
     def with_link(self, product: Product, tracking_id: str | None = None) -> Product:
         """Short link; with a channel's own tracking id the link is built from the plain item page."""
         if tracking_id:
-            link = self._client.short_link(item_url(product.product_id), tracking_id)
+            plain = item_url(product.product_id)
+            link = self._client.short_link(plain, tracking_id)
+            if link == plain:  # no link under that id: the default one still pays, a plain page doesn't
+                link = self._client.short_link(product.promotion_link)
         else:
             link = self._client.short_link(product.promotion_link)
         return replace(product, promotion_link=link)
