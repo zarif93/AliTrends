@@ -87,3 +87,9 @@ def test_parse_order_amounts_in_cents():
     order = parse_order({"order_id": 1, "paid_amount": 382, "estimated_paid_commission": 26})
     assert order["paid_amount"] == 3.82 and order["commission"] == 0.26
     assert parse_order({"order_id": 1, "paid_amount": "382"})["paid_amount"] == 3.82
+
+
+@pytest.mark.parametrize("hot, base, expected", [("0.0%", "7.0%", 7.0), (None, "7.0%", 7.0), ("10.0%", "7.0%", 10.0)])
+def test_zero_boost_uses_the_base_commission(hot, base, expected):
+    p = Product.from_api({**RAW, "hot_product_commission_rate": hot, "commission_rate": base})
+    assert p.commission_rate == expected

@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass, replace
 
 from .aliexpress import AliExpressClient, AliExpressError, Product, item_url
-from .config import CATEGORIES, MAIN, Market, Tuning
+from .config import CATEGORIES, MAIN, PER_USD, Market, Tuning
 from .storage import Storage
 
 log = logging.getLogger(__name__)
@@ -45,9 +45,19 @@ def blacklisted(p: Product, product_ids: set[str], keywords: list[str]) -> bool:
     return p.product_id in product_ids or any(word in title for word in keywords)
 
 
-def rank_key(p: Product) -> tuple[bool, float]:
-    """Hot products (boosted commission) come first; score orders within each group."""
-    return (p.hot, score(p))
+def price_usd(p: Product) -> float:
+    return float(p.price) / PER_USD.get(p.currency, 1.0)
+
+
+def expected_commission(p: Product) -> float:
+    """US dollars earned if one unit sells."""
+    return price_usd(p) * p.commission_rate / 100
+
+
+def rank_key(p: Product, price_range: tuple[int, int] | None = None) -> tuple[bool, float, bool, float]:
+    """Products in the preferred price range (US dollars) first, then by what a sale earns; hot and score break ties."""
+    in_range = price_range is not None and price_range[0] <= price_usd(p) <= price_range[1]
+    return (in_range, round(expected_commission(p), 2), p.hot, score(p))
 
 
 class ProductSource:
@@ -56,7 +66,7 @@ class ProductSource:
     def __init__(self, client: AliExpressClient, storage: Storage, *, pool_ttl: int,
                  cooldown_days: int, pages: int = 2, bar: QualityBar = QualityBar(), top_k: int = 15,
                  min_candidates: int = 30, hot_enabled: bool = True,
-                 min_discounts: dict[str, int] | None = None):
+                 min_discounts: dict[str, int] | None = None, price_range: tuple[int, int] | None = None):
         self._client = client
         self._storage = storage
         self._ttl = pool_ttl
@@ -67,6 +77,7 @@ class ProductSource:
         self._min_candidates = min_candidates
         self._hot_enabled = hot_enabled
         self._min_discounts = dict(min_discounts or {})
+        self._price_range = price_range  # preferred, US dollars
         self._hot_disabled_until = 0.0
         self._pools: dict[tuple[str, str], tuple[float, list[Product]]] = {}
 
@@ -74,20 +85,23 @@ class ProductSource:
         """Apply panel settings; cached pools are dropped when the filters that built them change."""
         bar = QualityBar(min_rating=tuning.min_rating, min_sales=tuning.min_sales, max_discount=tuning.max_discount)
         discounts = dict(tuning.min_discount)
-        if (bar, tuning.hot_products_enabled, discounts) != (self._bar, self._hot_enabled, self._min_discounts):
+        price_range = (tuning.target_price_min, tuning.target_price_max) if tuning.target_price_max > 0 else None
+        if (bar, tuning.hot_products_enabled, discounts, price_range) != (
+                self._bar, self._hot_enabled, self._min_discounts, self._price_range):
             self._pools.clear()
+        self._price_range = price_range
         self._bar, self._hot_enabled, self._min_discounts = bar, tuning.hot_products_enabled, discounts
         self._ttl = tuning.pool_ttl_seconds
         self._cooldown_days = tuning.repost_cooldown_days
 
     def pool(self, market: Market, category: str) -> list[Product]:
-        """Filtered candidates for a market+category, hot first, cached for `pool_ttl` seconds."""
+        """Filtered candidates for a market+category, best first (see rank_key), cached for `pool_ttl` seconds."""
         if category == MAIN:
             merged: dict[str, Product] = {}
             for cat in CATEGORIES:
                 for p in self.pool(market, cat):
                     merged.setdefault(p.product_id, p)
-            return sorted(merged.values(), key=rank_key, reverse=True)
+            return self._ranked(merged)
 
         key = (market.language, category)
         cached = self._pools.get(key)
@@ -101,8 +115,10 @@ class ProductSource:
             hot_count = len(products)
         if len(products) < self._min_candidates:
             self._collect(market, category, products, hot=False)
+        if self._price_range and len(products) < self._min_candidates:  # too few in the range: any price
+            self._collect(market, category, products, hot=False, any_price=True)
 
-        ranked = sorted(products.values(), key=rank_key, reverse=True)
+        ranked = self._ranked(products)
         if ranked or not cached:
             self._pools[key] = (time.monotonic(), ranked)
         else:
@@ -111,13 +127,21 @@ class ProductSource:
         log.info("Pool %s/%s: %d candidates (%d hot)", market.language, category, len(ranked), hot_count)
         return ranked
 
-    def _collect(self, market: Market, category: str, into: dict[str, Product], *, hot: bool) -> None:
+    def _ranked(self, products: dict[str, Product]) -> list[Product]:
+        return sorted(products.values(), key=lambda p: rank_key(p, self._price_range), reverse=True)
+
+    def _collect(self, market: Market, category: str, into: dict[str, Product], *, hot: bool,
+                 any_price: bool = False) -> None:
         """Add passing products from up to `pages` pages; products already collected (e.g. hot) win."""
         fetch = self._client.hot_products if hot else self._client.search_products
+        prices = {}
+        if self._price_range and not any_price:
+            low, high = (usd * PER_USD.get(market.currency, 1.0) for usd in self._price_range)
+            prices = {"min_price": low, "max_price": high}
         for page in range(1, self._pages + 1):
             try:
                 batch = fetch(category_ids=CATEGORIES[category], language=market.api_language,
-                              currency=market.currency, country=market.country, page=page)
+                              currency=market.currency, country=market.country, page=page, **prices)
             except AliExpressError as exc:
                 if hot:
                     self._hot_disabled_until = time.monotonic() + self.HOT_BACKOFF_SECONDS

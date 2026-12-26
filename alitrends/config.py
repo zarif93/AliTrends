@@ -29,6 +29,9 @@ class Market:
     min_discount: int = 15  # EU listings rarely show a strike-through price, so EU markets use 0
 
 
+# Rough units per US dollar, only for comparing prices across markets; posts show the API's own prices.
+PER_USD: dict[str, float] = {"USD": 1.0, "EUR": 0.93, "ILS": 3.37, "BRL": 5.9}
+
 MARKETS: dict[str, Market] = {
     "English": Market("English", "EN", "US", "USD", "America/New_York"),
     "Arabic": Market("Arabic", "AR", "SA", "USD", "Asia/Riyadh", rtl=True),
@@ -127,6 +130,8 @@ class Tuning:
     min_rating: float = 4.5
     min_sales: int = 100
     max_discount: int = 80               # percent; higher is usually a new-user-only price
+    target_price_min: int = 20           # US dollars; products in this range are posted first
+    target_price_max: int = 60           # 0 = no preferred range
     facebook_posts_per_day: int = 3      # per page, spread evenly; 0 = no limit
     hot_products_enabled: bool = True
     backup_enabled: bool = True
@@ -197,6 +202,9 @@ SETTING_FIELDS: tuple[SettingField, ...] = (
     SettingField("max_discount", "הנחה מקסימלית (%)", int,
                  "הנחה גבוהה מזה היא בדרך כלל מחיר למשתמש חדש שרוב הקונים לא יקבלו. 100 = בלי הגבלה",
                  1, 100, group="filters"),
+    SettingField("target_price_min", "מחיר מועדף: מ- (דולר)", int,
+                 "מוצרים בטווח הזה מתפרסמים קודם, ומחוץ לו רק כשאין מספיק", 0, 10_000, group="filters"),
+    SettingField("target_price_max", "מחיר מועדף: עד (דולר)", int, "0 = בלי טווח מועדף", 0, 10_000, group="filters"),
     SettingField("repost_cooldown_days", "ימים לפני פרסום חוזר של אותו מוצר", int, "", 0, 365, group="filters"),
     SettingField("pool_ttl_seconds", "רענון מאגר מוצרים (שניות)", int, "21600 = 6 שעות", 300, 86400, group="filters"),
     SettingField("backup_enabled", "גיבוי יומי לטלגרם", bool, group="alerts"),

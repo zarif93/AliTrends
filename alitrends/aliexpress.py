@@ -66,7 +66,9 @@ class Product:
                 discount=int(_percent(raw.get("discount")) or 0),
                 rating=round(rate * 5 / 100, 1) if rate else None,
                 sales=int(raw.get("lastest_volume") or 0),
-                commission_rate=_percent(raw.get("hot_product_commission_rate") or raw.get("commission_rate")) or 0.0,
+                # "0.0%" means "no boost", not "no commission": the base rate applies then.
+                commission_rate=(_percent(raw.get("hot_product_commission_rate"))
+                                 or _percent(raw.get("commission_rate")) or 0.0),
                 category=raw.get("second_level_category_name") or raw.get("first_level_category_name") or "",
                 video_url=raw.get("product_video_url") or "",
             )
@@ -196,7 +198,8 @@ class AliExpressClient:
 
     def _query(self, method: str, *, hot: bool, category_ids: Iterable[str] = (), keywords: str | None = None,
                language: str = "EN", currency: str = "USD", country: str = "US",
-               sort: str = "LAST_VOLUME_DESC", page: int = 1, page_size: int = 50) -> list[Product]:
+               sort: str = "LAST_VOLUME_DESC", page: int = 1, page_size: int = 50,
+               min_price: float | None = None, max_price: float | None = None) -> list[Product]:
         result = self.call(
             method,
             category_ids=",".join(category_ids) or None,
@@ -207,6 +210,9 @@ class AliExpressClient:
             sort=sort,
             page_no=page,
             page_size=page_size,
+            # The API takes prices in hundredths of the target currency.
+            min_sale_price=round(min_price * 100) if min_price else None,
+            max_sale_price=round(max_price * 100) if max_price else None,
             tracking_id=self.tracking_id,
         )
         raw_products = (result.get("products") or {}).get("product") or []

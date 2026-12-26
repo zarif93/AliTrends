@@ -4,8 +4,8 @@ from decimal import Decimal
 import pytest
 
 from alitrends.aliexpress import AliExpressError, Product
-from alitrends.config import MARKETS
-from alitrends.sourcing import ProductSource, QualityBar, passes, rank_key, score
+from alitrends.config import MARKETS, PER_USD
+from alitrends.sourcing import ProductSource, QualityBar, expected_commission, passes, rank_key, score
 from alitrends.storage import Storage
 
 MARKET = MARKETS["English"]
@@ -149,3 +149,44 @@ def test_discount_above_the_cap_is_rejected():
     bar, us = QualityBar(max_discount=80), MARKETS["English"]
     assert passes(make("a", discount=80), bar, us)
     assert not passes(make("b", discount=96), bar, us)
+
+
+def priced(pid, price, currency="USD", **kwargs):
+    return replace(make(pid, **kwargs), price=Decimal(price), currency=currency)
+
+
+def test_expected_commission_is_in_dollars():
+    assert expected_commission(priced("a", "50", commission=7.0)) == pytest.approx(3.5)
+    ils = priced("b", str(50 * PER_USD["ILS"]), "ILS", commission=7.0)
+    assert expected_commission(ils) == pytest.approx(3.5)
+
+
+def test_rank_by_commission_with_the_price_range_first():
+    cheap_hot = priced("cheap", "3", hot=True, commission=10.0, discount=80)
+    mid, better = priced("mid", "25"), priced("better", "50")
+    pricey = priced("pricey", "400")
+    ranked = sorted([cheap_hot, pricey, mid, better], key=lambda p: rank_key(p, (20, 60)), reverse=True)
+    assert [p.product_id for p in ranked] == ["better", "mid", "pricey", "cheap"]
+
+
+def test_price_range_is_queried_in_market_currency_then_falls_back(storage):
+    class PriceClient(FakeClient):
+        ranges = []
+
+        def search_products(self, **kwargs):
+            self.ranges.append((kwargs.get("min_price"), kwargs.get("max_price")))
+            if kwargs["page"] > 1:
+                return []
+            return [priced("in", "100", "ILS")] if kwargs.get("min_price") else [priced("out", "10", "ILS")]
+
+    client = PriceClient([])
+    source = ProductSource(client, storage, pool_ttl=3600, cooldown_days=7, price_range=(20, 60))
+    assert [p.product_id for p in source.pool(MARKETS["Hebrew"], CATEGORY)] == ["in", "out"]
+    assert client.ranges[0] == pytest.approx((20 * PER_USD["ILS"], 60 * PER_USD["ILS"]))
+    assert client.ranges[-1] == (None, None)
+
+
+def test_price_range_keeps_the_rating_and_sales_filters(storage):
+    client = FakeClient([priced("ok", "30"), priced("bad", "30", rating=3.0), priced("few", "30", sales=5)])
+    source = ProductSource(client, storage, pool_ttl=3600, cooldown_days=7, price_range=(20, 60))
+    assert [p.product_id for p in source.pool(MARKET, CATEGORY)] == ["ok"]
