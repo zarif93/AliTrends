@@ -6,7 +6,7 @@ import pytest
 from alitrends.aliexpress import Product
 from alitrends.config import MARKETS, Target
 from alitrends.platforms.base import PublishError
-from alitrends.platforms.meta import FacebookPlatform, InstagramPlatform, MetaAccounts
+from alitrends.platforms.meta import COMMENT_RETRY_WAITS, FacebookPlatform, InstagramPlatform, MetaAccounts
 from alitrends.platforms.threads import ThreadsPlatform
 
 PRODUCT = Product("1", "t", "https://cdn/x.jpg", "https://s.click/e/x", Decimal("10"), Decimal("20"), "USD",
@@ -63,9 +63,23 @@ def test_facebook_post_without_link_comment_is_removed():
     accounts, session = meta({("POST", "/page1/photos"): [{"post_id": "page1_9"}],
                               ("POST", "/comments"): [{"error": {"message": "nope"}}],
                               ("DELETE", "/page1_9"): [{"success": True}]})
+    waits = []
     with pytest.raises(PublishError, match="post removed"):
-        FacebookPlatform(accounts).publish(Target(1, 1, "facebook", "page1"), PRODUCT, "t", MARKET)
+        FacebookPlatform(accounts, waits.append).publish(Target(1, 1, "facebook", "page1"), PRODUCT, "t", MARKET)
     assert session.calls[-1][0] == "DELETE"
+    assert waits == list(COMMENT_RETRY_WAITS)
+    assert sum(url.endswith("/comments") for _, url, _ in session.calls) == len(waits) + 1
+
+
+def test_facebook_comment_is_retried_until_the_video_is_ready():
+    not_ready = {"error": {"message": "Object with ID 'v1' does not exist"}}
+    accounts, session = meta({("POST", "/page1/videos"): [{"id": "v1"}],
+                              ("POST", "/comments"): [not_ready, not_ready, {"id": "cm1"}]})
+    waits = []
+    fb = FacebookPlatform(accounts, waits.append)
+    assert fb.publish(Target(1, 1, "facebook", "page1"), VIDEO_PRODUCT, "t", MARKET) == "v1"
+    assert waits == list(COMMENT_RETRY_WAITS[:2])
+    assert not any(method == "DELETE" for method, _, _ in session.calls)
 
 
 def test_facebook_unknown_page():

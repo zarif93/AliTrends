@@ -22,6 +22,9 @@ log = logging.getLogger(__name__)
 
 GRAPH_URL = "https://graph.facebook.com/v22.0"
 
+# Facebook answers a video upload with its id, sometimes before the video can be commented on.
+COMMENT_RETRY_WAITS = (5, 10, 20, 30)
+
 
 class MetaAccounts:
     def __init__(self, user_token: str | None, session: requests.Session | None = None):
@@ -83,8 +86,9 @@ class FacebookPlatform(Platform):
     label = "פייסבוק"
     target_hint = "מזהה העמוד (Page ID). העמוד חייב להיות מנוהל על ידי בעל FACE_TOKEN"
 
-    def __init__(self, accounts: MetaAccounts):
+    def __init__(self, accounts: MetaAccounts, sleep=time.sleep):
         self.accounts = accounts
+        self._sleep = sleep
 
     def available(self) -> bool:
         return bool(self.accounts.user_token)
@@ -120,17 +124,26 @@ class FacebookPlatform(Platform):
         return post_id
 
     def _comment_link(self, post_id: str, token: str, prefix: str, message: str) -> None:
-        """The link lives in the first comment; a post that ended up without it is taken down again."""
+        """The link lives in the first comment; a post that still has none after the retries is taken down again."""
         session = self.accounts.session
-        try:
-            graph_json(session, "POST", f"{GRAPH_URL}/{post_id}/comments", prefix,
-                       data={"message": message, "access_token": token})
-        except PublishError as exc:
+        for wait in (*COMMENT_RETRY_WAITS, None):
+            try:
+                graph_json(session, "POST", f"{GRAPH_URL}/{post_id}/comments", prefix,
+                           data={"message": message, "access_token": token})
+                return
+            except PublishError as exc:
+                if wait is not None:
+                    log.warning("%s: link comment on %s failed, retrying in %ds: %s", prefix, post_id, wait, exc)
+                    self._sleep(wait)
+                    continue
+                error = exc
+            removed = "post removed"
             try:
                 graph_json(session, "DELETE", f"{GRAPH_URL}/{post_id}", prefix, params={"access_token": token})
             except PublishError as delete_exc:
+                removed = f"post {post_id} could not be removed"
                 log.error("%s: post %s has no link and could not be removed: %s", prefix, post_id, delete_exc)
-            raise PublishError(f"{prefix}: link comment failed, post removed: {exc}") from exc
+            raise PublishError(f"{prefix}: link comment failed, {removed}: {error}") from error
 
     def followers(self, target: Target) -> int | None:
         data = graph_json(self.accounts.session, "GET", f"{GRAPH_URL}/{target.target_id}", "Facebook API",
