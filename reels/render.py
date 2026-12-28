@@ -4,16 +4,18 @@
     python reels/render.py payload.json --still 1.0 frame.jpg    # one frame, no ffmpeg
 
 Payload: language, rtl, headline, points (short lines), price, old_price, discount, cta, brand,
-images (urls), video (url, optional).
+images (urls), video (url, optional), music (file name in reels/music, optional; random otherwise).
 """
 from __future__ import annotations
 
 import io
 import json
+import random
 import subprocess
 import sys
 import tempfile
 import urllib.request
+from array import array
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -26,6 +28,7 @@ ORANGE, RED, WHITE, DARK = (255, 123, 0), (232, 32, 41), (255, 255, 255), (28, 2
 CARD = 940  # side of the product card
 FONT = Path(__file__).with_name("Rubik.ttf")
 MAX_BYTES = 60_000_000
+MUSIC = Path(__file__).with_name("music")  # public-domain tracks only, see LICENSES.md there
 
 
 def fetch(url: str, timeout: int = 60) -> bytes:
@@ -211,6 +214,17 @@ def video_frames(url: str, folder: Path) -> Path | None:
     return out if done.returncode == 0 and len(list(out.glob("*.jpg"))) >= FPS * 2 else None
 
 
+def loudest_start(track: Path) -> float:
+    """Where the liveliest stretch of the track begins, so a reel doesn't open on a quiet intro."""
+    rate = 4000
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(track), "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
+                         capture_output=True, check=True).stdout
+    samples = array("h", raw[: len(raw) // 2 * 2])
+    seconds = [sum(abs(s) for s in samples[i:i + rate]) for i in range(0, len(samples) - rate, rate)]
+    span = int(TOTAL) + 1
+    return float(max(range(max(1, len(seconds) - span)), key=lambda i: sum(seconds[i:i + span])))
+
+
 def main() -> None:
     payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     if sys.argv[2] == "--still":
@@ -219,11 +233,15 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         frames = video_frames(payload["video"], Path(folder)) if payload.get("video") else None
         reel = Reel(payload, frames)
-        # Silent stereo track: some players and platforms refuse a video without audio.
+        tracks = sorted(MUSIC.glob("*.mp3"))
+        track = next((m for m in tracks if m.name == payload.get("music")), None) or random.choice(tracks)
+        start = loudest_start(track)
+        print(f"music: {track.name} from {start:.0f}s")
         encoder = subprocess.Popen(
             ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
-             "-i", "-", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-shortest", "-c:v", "libx264",
-             "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k",
+             "-i", "-", "-ss", str(start), "-t", str(TOTAL), "-i", str(track), "-map", "0:v", "-map", "1:a",
+             "-af", f"loudnorm=I=-20:TP=-2,afade=t=in:d=0.3,afade=t=out:st={TOTAL - 1.5}:d=1.5", "-t", str(TOTAL), "-c:v", "libx264",
+             "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-b:a", "128k",
              "-movflags", "+faststart", sys.argv[2]], stdin=subprocess.PIPE)
         for n in range(round(TOTAL * FPS)):
             encoder.stdin.write(reel.frame(n / FPS).tobytes())
