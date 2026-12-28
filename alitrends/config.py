@@ -39,6 +39,7 @@ MARKETS: dict[str, Market] = {
     "French": Market("French", "FR", "FR", "EUR", "Europe/Paris", min_discount=0),
     "Spanish": Market("Spanish", "ES", "ES", "EUR", "Europe/Madrid", min_discount=0),
     "Hebrew": Market("Hebrew", "HE", "IL", "ILS", "Asia/Jerusalem", rtl=True),
+    "Russian": Market("Russian", "RU", "IL", "ILS", "Asia/Jerusalem"),  # Russian speakers in Israel, not Russia
 }
 
 MAIN = "main"

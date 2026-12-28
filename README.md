@@ -1,7 +1,7 @@
 # AliTrends
 
 Publishes curated AliExpress affiliate deals to Telegram channels, Facebook pages, Instagram business
-accounts, Threads and Pinterest boards, in six languages (English, Arabic, Portuguese, French, Spanish, Hebrew), and comes
+accounts, Threads and Pinterest boards, in seven languages (English, Arabic, Portuguese, French, Spanish, Hebrew, Russian), and comes
 with a private admin panel for managing it all.
 
 ## How it works

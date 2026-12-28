@@ -38,6 +38,7 @@ LABELS: dict[str, dict[str, str]] = {
     "Arabic":     {"instead": "بدلاً من {old}", "sold": "{n} تم بيعها", "button": "🛒 شاهد العرض", "link": "👈"},
     "French":     {"instead": "au lieu de {old}", "sold": "{n} vendus", "button": "🛒 Voir l'offre", "link": "👉"},
     "Spanish":    {"instead": "antes {old}", "sold": "{n} vendidos", "button": "🛒 Ver oferta", "link": "👉"},
+    "Russian":    {"instead": "вместо {old}", "sold": "{n} продано", "button": "🛒 Смотреть товар", "link": "👉"},
     "Portuguese": {"instead": "antes {old}", "sold": "{n} vendidos", "button": "🛒 Ver oferta", "link": "👉"},
 }
 

@@ -66,3 +66,9 @@ def test_threads_keeps_one_hashtag_when_short():
 
 def test_instagram_includes_link_text():
     assert PRODUCT.promotion_link in render(PRODUCT, COPY, MARKETS["English"], "instagram")
+
+
+def test_every_market_has_labels():
+    from alitrends.panel.app import LANGUAGE_LABELS
+    from alitrends.render import LABELS
+    assert set(MARKETS) == set(LABELS) == set(LANGUAGE_LABELS)

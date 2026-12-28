@@ -40,7 +40,7 @@ CATEGORY_LABELS = {
     "Security & Tools": "אבטחה וכלי עבודה",
 }
 LANGUAGE_LABELS = {"English": "אנגלית", "Arabic": "ערבית", "Portuguese": "פורטוגזית", "French": "צרפתית",
-                   "Spanish": "ספרדית", "Hebrew": "עברית"}
+                   "Spanish": "ספרדית", "Hebrew": "עברית", "Russian": "רוסית"}
 STATE_LABELS = {"running": "מפרסם", "sleeping": "ממתין לסבב הבא", "paused": "מושהה", "shabbat": "שבת"}
 JOB_LABELS = {"preview": "תצוגה מקדימה", "post_channel": "פרסום עכשיו", "manual_post": "פרסום ידני",
               "sync_commissions": "סנכרון עמלות", "refresh_status": "בדיקת טוקנים ומנויים"}
