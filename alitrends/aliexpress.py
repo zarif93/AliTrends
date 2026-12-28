@@ -8,7 +8,7 @@ import logging
 import re
 import time
 from datetime import datetime
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
 from urllib.parse import urlencode, urlsplit, urlunsplit
@@ -45,6 +45,8 @@ class Product:
     category: str
     hot: bool = False      # came from hotproduct.query
     video_url: str = ""    # mp4 on AliExpress's CDN; most products have none
+    images: tuple[str, ...] = ()  # all the photos, the main one included
+    video_file: bytes = field(default=b"", repr=False)  # a finished reel to upload instead of any of the above
 
     @classmethod
     def from_api(cls, raw: dict[str, Any]) -> "Product | None":
@@ -72,11 +74,18 @@ class Product:
                 commission_rate=(_percent(raw.get("hot_product_commission_rate"))
                                  or _percent(raw.get("commission_rate")) or 0.0),
                 category=raw.get("second_level_category_name") or raw.get("first_level_category_name") or "",
-                video_url=raw.get("product_video_url") or "",
+                video_url=_public_video(raw.get("product_video_url")),
+                images=tuple((raw.get("product_small_image_urls") or {}).get("string") or ()),
             )
         except (KeyError, ValueError, TypeError, InvalidOperation):
             log.debug("Skipping malformed product %r", raw.get("product_id"))
             return None
+
+
+def _public_video(url: Any) -> str:
+    """Since December 2026 most video addresses point inside AliExpress's own network; nobody else can open them."""
+    url = str(url or "")
+    return "" if "/internalPullVideo" in url else url
 
 
 def _decimal(value: Any) -> Decimal | None:

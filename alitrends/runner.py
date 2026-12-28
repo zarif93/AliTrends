@@ -18,9 +18,11 @@ from logging.handlers import RotatingFileHandler
 from typing import Any
 
 from .aliexpress import AliExpressClient, AliExpressError, Product, parse_order, product_id_from_url, with_sub_id
-from .config import PLATFORM_TRACKING, Channel, Secrets, Target, Tuning, legacy_channels_from_env, legacy_tuning_from_env
+from .config import (LINK_TEST_TRACKING, LINK_TEST_UNTIL, PLATFORM_TRACKING, REEL_PLATFORMS, Channel, Secrets, Target,
+                     Tuning, legacy_channels_from_env, legacy_tuning_from_env)
 from .copywriter import Copywriter, CopyError
 from .platforms import PLATFORM_CLASSES, Platform, PublishError, TelegramPublisher, build_platforms, platform_label
+from .reels import ReelError, ReelStudio, reel_payload
 from .render import render
 from .schedule import QuietWindow, now_israel, quiet_window
 from .sourcing import ProductSource
@@ -32,6 +34,8 @@ TICK_SECONDS = 5            # how often a sleeping bot checks for panel jobs
 HEARTBEAT_SECONDS = 30
 DAILY_CHECK_SECONDS = 60
 ORDER_STATUSES = ("Payment Completed", "Buyer Confirmed Receipt")
+REEL_WAIT_SECONDS = 600     # a reel that takes longer is replaced by the photo
+REEL_POLL_SECONDS = 20
 MAX_BACKUP_BYTES = 45 * 1024 * 1024  # Telegram bots may send documents up to 50 MB
 
 
@@ -48,6 +52,17 @@ class CycleReport:
         if self.errors:
             text += "\n\n" + "\n".join(f"• {e}" for e in self.errors[:15])
         return text
+
+
+@dataclass
+class PendingReel:
+    """A post that waits for its video while the other channels go on."""
+    channel: Channel
+    product: Product
+    copy: dict
+    targets: list[Target]
+    name: str
+    deadline: float  # time.monotonic()
 
 
 def _utcnow() -> datetime:
@@ -76,6 +91,7 @@ class Bot:
         self.source = ProductSource(self.client, self.storage, pool_ttl=Tuning.pool_ttl_seconds,
                                     cooldown_days=Tuning.repost_cooldown_days)
         self.copywriter = Copywriter(secrets.openai_api_key, Tuning.openai_model, self.storage)
+        self.reels = ReelStudio(secrets.github_token)
         self.tuning = Tuning()
         self.channels: list[Channel] = []
         self._in_jobs = False
@@ -185,6 +201,7 @@ class Bot:
         self._prepare_platforms(channels, report)
 
         posted_any = False
+        waiting: list[PendingReel] = []
         for channel in channels:
             if self.storage.tuning().paused and not self.dry_run:
                 log.info("Paused from the panel, stopping the cycle")
@@ -198,9 +215,51 @@ class Bot:
             if not channel.in_active_hours(_utcnow()):
                 report.off_hours += 1
                 continue
-            posted_any |= self._process(channel, report)
+            posted_any |= self._process(channel, report, waiting=waiting)
+            self._collect_reels(waiting, report)
             self._tick()
+        while waiting:
+            self._sleep(REEL_POLL_SECONDS)
+            self._collect_reels(waiting, report)
         return report
+
+    def _start_reel(self, channel: Channel, product: Product, copy: dict, targets: list[Target]) -> PendingReel | None:
+        try:
+            text = self.copywriter.reel_copy(product, channel.market)
+            name = self.reels.start(channel.key, reel_payload(product, text, channel.market))
+        except (CopyError, ReelError) as exc:
+            log.warning("%s: no reel, posting the photo instead: %s", channel.key, exc)
+            return None
+        log.info("%s: reel %s requested for %s", channel.key, name, ", ".join(t.platform for t in targets))
+        return PendingReel(channel, product, copy, targets, name, time.monotonic() + REEL_WAIT_SECONDS)
+
+    def _collect_reels(self, waiting: list[PendingReel], report: CycleReport) -> None:
+        """Publish the posts whose reel is ready, or late; the rest keep waiting."""
+        for post in list(waiting):
+            if self._shabbat_now() or self.storage.tuning().paused:
+                log.info("%s: publishing stopped, dropping the post that waited for a reel", post.channel.key)
+                waiting.remove(post)
+                report.skipped += 1
+                continue
+            try:
+                video = self.reels.collect(post.name)
+                if video is None:
+                    if time.monotonic() < post.deadline:
+                        continue
+                    raise ReelError(f"not ready after {REEL_WAIT_SECONDS}s")
+            except ReelError as exc:
+                log.warning("%s: reel failed, posting the photo instead: %s", post.channel.key, exc)
+                video = b""
+            waiting.remove(post)
+            self._publish(post.channel, replace(post.product, video_file=video), post.copy, post.targets, report)
+
+    def _turn(self, name: str, channel: Channel, platform: str, every: int) -> bool:
+        """True on every n-th call for this channel and platform, the first one included."""
+        turns = self.storage.get_meta_json(name, {})
+        key = f"{channel.key}|{platform}"
+        count = int(turns.get(key, 0))
+        self.storage.set_meta_json(name, {**turns, key: count + 1})
+        return count % every == 0
 
     def _prepare_platforms(self, channels: list[Channel], report: CycleReport) -> None:
         if self.dry_run:
@@ -259,14 +318,16 @@ class Bot:
             return False
         return True
 
-    def _linked(self, product: Product, channel: Channel, platform: str) -> Product:
+    def _linked(self, product: Product, channel: Channel, platform: str, tracking_id: str | None = None) -> Product:
         """The product with a link that tells which channel and platform a sale came from."""
-        tracking_id = PLATFORM_TRACKING.get(platform)
+        tracking_id = tracking_id or PLATFORM_TRACKING.get(platform)
         if tracking_id and not channel.tracking_id and not self.dry_run:
             product = self.source.with_link(product, tracking_id)
         return replace(product, promotion_link=with_sub_id(product.promotion_link, channel.key, platform))
 
-    def _process(self, channel: Channel, report: CycleReport, product: Product | None = None) -> bool:
+    def _process(self, channel: Channel, report: CycleReport, product: Product | None = None,
+                 waiting: list[PendingReel] | None = None) -> bool:
+        """Post one product. With a waiting list, posts whose turn it is to be a reel are put there for later."""
         market = channel.market
         targets = [t for t in channel.live_targets if self._usable(t) and self._within_daily_limit(channel, t)]
         if not targets:
@@ -284,11 +345,23 @@ class Bot:
             self._error(report, channel.key, str(exc))
             return False
 
-        posted, picked = False, product
+        if waiting is not None and not self.dry_run and self.tuning.reel_every > 0 and self.reels.available():
+            due = [t for t in targets if t.platform in REEL_PLATFORMS
+                   and self._turn("reel_turns", channel, t.platform, self.tuning.reel_every)]
+            if due and (post := self._start_reel(channel, product, copy, due)):
+                waiting.append(post)
+                targets = [t for t in targets if t not in due]
+        return self._publish(channel, product, copy, targets, report)
+
+    def _publish(self, channel: Channel, picked: Product, copy: dict, targets: list[Target], report: CycleReport) -> bool:
+        market = channel.market
+        posted = False
         for target in targets:
             platform = self.platforms[target.platform]
-            product = self._linked(picked, channel, target.platform)
-            text = render(product, copy, market, target.platform)
+            link_in_text = (target.platform == "facebook" and not self.dry_run and now_israel().date() < LINK_TEST_UNTIL
+                            and self._turn("link_test_turns", channel, target.platform, 2))
+            product = self._linked(picked, channel, target.platform, LINK_TEST_TRACKING if link_in_text else None)
+            text = render(product, copy, market, target.platform, link_in_text)
             if self.dry_run:
                 print(f"\n===== [{target.platform}] {channel.key} -> {product.product_id}\n{text}\n")
                 posted = True
@@ -302,8 +375,9 @@ class Bot:
                                             str(product.price), product.currency)
             report.published += 1
             posted = True
-            log.info("%s [%s] posted %s (%s %s)", channel.key, target.platform, product.product_id,
-                     product.price, product.currency)
+            log.info("%s [%s] posted %s (%s %s)%s%s", channel.key, target.platform, product.product_id,
+                     product.price, product.currency, " as a reel" if product.video_file else "",
+                     " with the link in the text" if link_in_text else "")
         return posted
 
     # --- jobs from the panel --------------------------------------------------

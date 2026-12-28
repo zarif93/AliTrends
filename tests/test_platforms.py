@@ -12,6 +12,7 @@ from alitrends.platforms.threads import ThreadsPlatform
 PRODUCT = Product("1", "t", "https://cdn/x.jpg", "https://s.click/e/x", Decimal("10"), Decimal("20"), "USD",
                   50, 4.8, 500, 7.0, "cat")
 MARKET = MARKETS["English"]
+FB = Target(1, 1, "facebook", "page1")
 
 
 class Response:
@@ -241,3 +242,22 @@ def test_threads_posts_video():
     threads = ThreadsPlatform(lambda *a: None, session=session, sleep=lambda s: None)
     assert threads.publish(Target(1, 1, "threads", "u1", secret="tok"), VIDEO_PRODUCT, "hi", MARKET) == "t1"
     assert session.calls[0][2]["data"]["media_type"] == "VIDEO"
+
+
+def test_facebook_uploads_a_reel_and_only_invites_when_the_link_is_in_the_text():
+    accounts, session = meta({("POST", "/page1/videos"): [{"id": "v1"}], **COMMENT})
+    accounts.refresh()
+    reel = replace(PRODUCT, video_file=b"mp4")
+    FacebookPlatform(accounts).publish(FB, reel, f"text {PRODUCT.promotion_link}", MARKETS["English"])
+    video, comment = session.calls[-2], session.calls[-1]
+    assert video[2]["files"]["source"][1] == b"mp4" and "file_url" not in video[2]["data"]
+    assert comment[2]["data"]["message"].startswith("📲") and "s.click" not in comment[2]["data"]["message"]
+
+
+def test_facebook_post_with_link_in_text_survives_a_refused_comment():
+    accounts, session = meta({("POST", "/page1/photos"): [{"post_id": "page1_9"}],
+                              ("POST", "/comments"): [{"error": {"message": "nope"}}]})
+    accounts.refresh()
+    platform = FacebookPlatform(accounts, sleep=lambda s: None)
+    assert platform.publish(FB, PRODUCT, f"text {PRODUCT.promotion_link}", MARKETS["English"]) == "page1_9"
+    assert not any(method == "DELETE" for method, *_ in session.calls)

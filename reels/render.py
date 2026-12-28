@@ -167,9 +167,9 @@ class Reel:
             f = self.cover.copy()
             punch = 1.18 - .18 * ease(t / .35)
             self.card(f, t, 1130, HOOK + 1)
-            self.put(f, self.text(p["headline"], 128, lines=3), W / 2, 370, punch)
+            self.put(f, self.text(p["headline"], 128, lines=3), W / 2, 335, punch)
             if p.get("discount"):
-                self.put(f, self.text(f"-{p['discount']}%", 150, plate=RED, lines=1), 800, 700, pop((t - .35) / .3))
+                self.put(f, self.text(f"-{p['discount']}%", 150, plate=RED, lines=1), 800, 735, pop((t - .35) / .3))
             return f
         t -= HOOK
         if t < SHOW:

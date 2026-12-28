@@ -82,7 +82,7 @@ def graph_json(session: requests.Session, method: str, url: str, prefix: str, **
 
 def video_or_image(product: Product, prefix: str, video: Callable[[], str], image: Callable[[], str]) -> str:
     """Post the product's video when it has one; if the platform refuses it, post the image instead."""
-    if product.video_url:
+    if product.video_file or product.video_url:
         try:
             return video()
         except PublishError as exc:

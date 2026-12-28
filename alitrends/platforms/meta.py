@@ -108,20 +108,40 @@ class FacebookPlatform(Platform):
         prefix = f"Facebook {page_id}"
         token = self._token(page_id)
 
-        def post(edge: str, data: dict) -> str:
+        def post(edge: str, data: dict, **kwargs) -> str:
             result = graph_json(self.accounts.session, "POST", f"{GRAPH_URL}/{page_id}/{edge}", prefix,
-                                data={**data, "access_token": token})
+                                data={**data, "access_token": token}, **kwargs)
             post_id = result.get("post_id") or result.get("id")
             if not post_id:
                 raise PublishError(f"{prefix}: unexpected response {result}")
             return str(post_id)
 
-        # Facebook fetches the video from the URL itself and processes it after answering.
-        post_id = video_or_image(product, prefix,
-                                 lambda: post("videos", {"file_url": product.video_url, "description": text}),
+        def post_video() -> str:
+            if product.video_file:
+                return post("videos", {"description": text},
+                            files={"source": ("reel.mp4", product.video_file, "video/mp4")})
+            # Facebook fetches the video from the URL itself and processes it after answering.
+            return post("videos", {"file_url": product.video_url, "description": text})
+
+        post_id = video_or_image(product, prefix, post_video,
                                  lambda: post("photos", {"url": product.image_url, "message": text}))
-        self._comment_link(post_id, token, prefix, link_comment(product, market), telegram_invite(market))
+        if product.promotion_link in text:  # the link is already there: the comment only adds the invite
+            self._comment_invite(post_id, token, prefix, telegram_invite(market))
+        else:
+            self._comment_link(post_id, token, prefix, link_comment(product, market), telegram_invite(market))
         return post_id
+
+    def _comment_invite(self, post_id: str, token: str, prefix: str, invite: str) -> None:
+        for wait in (*COMMENT_RETRY_WAITS, None):
+            try:
+                graph_json(self.accounts.session, "POST", f"{GRAPH_URL}/{post_id}/comments", prefix,
+                           data={"message": invite, "access_token": token})
+                return
+            except PublishError as exc:
+                if wait is None:
+                    log.warning("%s: %s stays without a Telegram invite: %s", prefix, post_id, exc)
+                else:
+                    self._sleep(wait)
 
     def _comment_link(self, post_id: str, token: str, prefix: str, link: str, invite: str) -> None:
         """The link lives in the first comment; a post that still has none after the retries is taken down again.

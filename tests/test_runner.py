@@ -29,6 +29,7 @@ class FakePlatform(Platform):
         if self.fail:
             raise PublishError(f"{self.name} down")
         self.posts.append((target.target_id, product.product_id, text))
+        self.products = getattr(self, "products", []) + [product]
         return f"{self.name}-{len(self.posts)}"
 
 
@@ -48,6 +49,28 @@ class FakeSource:
 class FakeCopywriter:
     def copy_for(self, product, market):
         return COPY
+
+    def reel_copy(self, product, market):
+        return {"hook": "Look 🔥 here", "points": ["one", "two", "three"]}
+
+
+class FakeReels:
+    """Answers for collect(): bytes = ready, None = still rendering, an exception = failed."""
+    def __init__(self, *answers, token=True):
+        self.answers, self.token, self.started = list(answers), token, []
+
+    def available(self):
+        return self.token
+
+    def start(self, name, payload):
+        self.started.append((name, payload))
+        return name
+
+    def collect(self, name):
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
 
 class FakeTelegram:
@@ -75,7 +98,9 @@ def bot(tmp_path, monkeypatch):
     b.copywriter = FakeCopywriter()
     b.telegram = FakeTelegram()
     b.client = FakeClient()
+    b.reels = FakeReels(token=False)
     b._in_jobs = False
+    monkeypatch.setattr(runner, "LINK_TEST_UNTIL", datetime(2000, 1, 1).date())
     b._last_heartbeat = 0.0
     b._last_daily_check = float("inf")  # the daily tasks would otherwise run when tests run after 21:00
     b.reload = lambda: setattr(b, "channels", b.storage.channels(only_enabled=True))
@@ -238,3 +263,72 @@ def test_links_tell_channel_and_platform(bot, own_id, telegram_id):
     base = "https://s.click.aliexpress.com/e"
     assert bot.platforms["telegram"].posts == [f"{base}/{telegram_id}?cn=Hebrew-main&cv=telegram"]
     assert bot.platforms["facebook"].posts == [f"{base}/picked?cn=Hebrew-main&cv=facebook"]
+
+
+def reel_bot(bot, *answers):
+    bot.reels = FakeReels(*answers)
+    bot.platforms["facebook"].fail = False
+    add_channel(bot)
+    bot.reload()
+    return bot
+
+
+def test_every_third_post_is_a_reel(bot):
+    reel_bot(bot, b"mp4")
+    for _ in range(4):
+        bot.run_cycle()
+    assert [bool(p.video_file) for p in bot.platforms["telegram"].products] == [True, False, False, True]
+    assert '"hook"' not in bot.reels.started[0][1] and "Look here" in bot.reels.started[0][1]
+
+
+def test_other_channels_do_not_wait_for_a_reel(bot):
+    reel_bot(bot, None, None, b"mp4")
+    bot.tuning = replace(bot.tuning, reel_every=100)
+    second = add_channel(bot, category="Toys & Kids")
+    bot.storage.set_meta_json("reel_turns", {"Hebrew/Toys & Kids|telegram": 1, "Hebrew/Toys & Kids|facebook": 1})
+    bot.reload()
+    report = bot.run_cycle()
+    assert [t for t, *_ in bot.platforms["telegram"].posts] == [f"tg-{second}", "tg-1"]
+    assert report.published == 4
+
+
+@pytest.mark.parametrize("failure", ["error", "late"])
+def test_photo_replaces_a_reel_that_fails_or_is_late(bot, monkeypatch, failure):
+    reel_bot(bot, runner.ReelError("boom") if failure == "error" else None)
+    if failure == "late":
+        monkeypatch.setattr(runner, "REEL_WAIT_SECONDS", -1)
+    report = bot.run_cycle()
+    assert report.published == 2 and not report.errors
+    assert [p.video_file for p in bot.platforms["telegram"].products] == [b""]
+
+
+def test_reel_that_cannot_start_is_a_photo(bot):
+    reel_bot(bot, b"mp4")
+    bot.reels.start = lambda *a: (_ for _ in ()).throw(runner.ReelError("GitHub down"))
+    assert bot.run_cycle().published == 2
+    assert not bot.platforms["telegram"].products[0].video_file
+
+
+def test_waiting_reel_is_dropped_when_paused(bot):
+    reel_bot(bot, None)
+    waiting, report = [], CycleReport()
+    bot._process(bot.channels[0], report, waiting=waiting)
+    bot.storage.set_settings({"paused": True})
+    bot._collect_reels(waiting, report)
+    assert not waiting and report.published == 0
+
+
+def test_facebook_link_alternates_between_text_and_comment(bot, monkeypatch):
+    reel_bot(bot, b"mp4")
+    bot.reels.token = False
+    bot.tuning = replace(bot.tuning, facebook_posts_per_day=0)
+    monkeypatch.setattr(runner, "LINK_TEST_UNTIL", datetime(2999, 1, 1).date())
+    for _ in range(3):
+        bot.run_cycle()
+    texts = [text for *_, text in bot.platforms["facebook"].posts]
+    assert ["new010925" in t for t in texts] == [True, False, True]
+    assert all("s.click" not in text for *_, text in bot.platforms["telegram"].posts)
+    monkeypatch.setattr(runner, "LINK_TEST_UNTIL", datetime(2000, 1, 1).date())
+    bot.run_cycle()
+    bot.run_cycle()
+    assert all("s.click" not in text for *_, text in bot.platforms["facebook"].posts[3:])

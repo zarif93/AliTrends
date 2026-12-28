@@ -33,6 +33,18 @@ Return JSON with exactly these keys:
 Address the reader in a gender-neutral way (in Hebrew and Arabic use the plural form, e.g. "אתם").
 Write like a real person from the {language}-speaking audience, not a translation. Avoid clichés like "Buy now!" and "Don't miss out"."""
 
+REEL_PROMPT = """Write the on-screen text of a 12-second product video in {language}.
+
+Product title (may be messy, keyword-stuffed): {title}
+Category: {category}
+
+Return JSON with exactly these keys:
+- "hook": the opening line, 3-6 words, that makes people stop scrolling. Curiosity or the main benefit.
+- "points": exactly 3 short facts or benefits, 2-4 words each, only ones the title supports.
+
+No emojis, no prices, no discounts, no hashtags, no brand slogans. Spell correctly and sound like a native speaker.
+Address the reader in a gender-neutral way (in Hebrew and Arabic use the plural form, e.g. "אתם")."""
+
 _NON_WORD = re.compile(r"[^\w]")
 
 
@@ -60,7 +72,20 @@ class Copywriter:
         self._storage.save_copy(product.product_id, market.language, content)
         return content
 
+    def reel_copy(self, product: Product, market: Market) -> dict:
+        data = self._ask(product, REEL_PROMPT.format(language=market.language, title=product.title,
+                                                     category=product.category))
+        hook = str(data.get("hook") or "").strip()
+        raw = data.get("points")
+        points = [str(p).strip() for p in raw if str(p).strip()][:3] if isinstance(raw, list) else []
+        if not hook or not points:
+            raise CopyError(f"Model returned incomplete reel text: {data!r}")
+        return {"hook": hook[:80], "points": [p[:60] for p in points]}
+
     def _generate(self, product: Product, market: Market) -> dict:
+        return _validate(self._ask(product, self._prompt(product, market)))
+
+    def _ask(self, product: Product, prompt: str) -> dict:
         try:
             response = self._client.chat.completions.create(
                 model=self._model,
@@ -68,13 +93,12 @@ class Copywriter:
                 temperature=0.8,
                 messages=[
                     {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": self._prompt(product, market)},
+                    {"role": "user", "content": prompt},
                 ],
             )
-            data = json.loads(response.choices[0].message.content or "{}")
+            return json.loads(response.choices[0].message.content or "{}")
         except (OpenAIError, json.JSONDecodeError) as exc:
             raise CopyError(f"Copy generation failed for {product.product_id}: {exc}") from exc
-        return _validate(data)
 
     def _prompt(self, product: Product, market: Market) -> str:
         prompt = USER_PROMPT.format(language=market.language, title=product.title, category=product.category)

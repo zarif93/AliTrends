@@ -33,13 +33,13 @@ CURRENCY_SYMBOLS = {"USD": "$", "ILS": "₪", "EUR": "€", "BRL": "R$", "GBP": 
 
 # Short UI strings per language. {old} = original price, {n} = sales count.
 LABELS: dict[str, dict[str, str]] = {
-    "English":    {"instead": "instead of {old}", "sold": "{n} sold", "button": "🛒 View deal", "link": "👉"},
-    "Hebrew":     {"instead": "במקום {old}", "sold": "{n} נמכרו", "button": "🛒 לצפייה בדיל", "link": "👈"},
-    "Arabic":     {"instead": "بدلاً من {old}", "sold": "{n} تم بيعها", "button": "🛒 شاهد العرض", "link": "👈"},
-    "French":     {"instead": "au lieu de {old}", "sold": "{n} vendus", "button": "🛒 Voir l'offre", "link": "👉"},
-    "Spanish":    {"instead": "antes {old}", "sold": "{n} vendidos", "button": "🛒 Ver oferta", "link": "👉"},
-    "Russian":    {"instead": "вместо {old}", "sold": "{n} продано", "button": "🛒 Смотреть товар", "link": "👉"},
-    "Portuguese": {"instead": "antes {old}", "sold": "{n} vendidos", "button": "🛒 Ver oferta", "link": "👉"},
+    "English":    {"instead": "instead of {old}", "sold": "{n} sold", "button": "🛒 View deal", "below": "The link is right below", "link": "👉"},
+    "Hebrew":     {"instead": "במקום {old}", "sold": "{n} נמכרו", "button": "🛒 לצפייה בדיל", "below": "הקישור ממש כאן למטה", "link": "👈"},
+    "Arabic":     {"instead": "بدلاً من {old}", "sold": "{n} تم بيعها", "button": "🛒 شاهد العرض", "below": "الرابط في الأسفل", "link": "👈"},
+    "French":     {"instead": "au lieu de {old}", "sold": "{n} vendus", "button": "🛒 Voir l'offre", "below": "Le lien est juste en dessous", "link": "👉"},
+    "Spanish":    {"instead": "antes {old}", "sold": "{n} vendidos", "button": "🛒 Ver oferta", "below": "El enlace está justo abajo", "link": "👉"},
+    "Russian":    {"instead": "вместо {old}", "sold": "{n} продано", "button": "🛒 Смотреть товар", "below": "Ссылка прямо под видео", "link": "👉"},
+    "Portuguese": {"instead": "antes {old}", "sold": "{n} vendidos", "button": "🛒 Ver oferta", "below": "O link está logo abaixo", "link": "👉"},
 }
 
 # The Telegram channel of each language, and how its Facebook page invites people to it.
@@ -96,11 +96,16 @@ def deal_lines(product: Product, market: Market) -> list[str]:
     return [price] + ([" · ".join(social)] if social else [])
 
 
-def render(product: Product, copy: dict, market: Market, platform: str) -> str:
-    """Final post text for a platform: the link goes in a button or inline, within the platform's limits."""
+def render(product: Product, copy: dict, market: Market, platform: str, link_in_text: bool = False) -> str:
+    """Final post text for a platform: the link goes in a button or inline, within the platform's limits.
+
+    link_in_text puts it in the text also where it normally goes in a comment.
+    """
     style = STYLES[platform]
     head = [copy["headline"], "", copy["body"], "", *deal_lines(product, market)]
     link = [] if style.link_in_button else ["", f"{LABELS[market.language]['link']} {product.promotion_link}"]
+    if link_in_text:
+        link = ["", link_comment(product, market)]
     tags = (copy.get("hashtags") or [])[: style.max_hashtags]
     tail = ["", " ".join(tags)] if tags else []
 

@@ -1,6 +1,7 @@
 """Telegram: channel posts (photo or video + caption + link button) and admin messages."""
 from __future__ import annotations
 
+import io
 import logging
 import time
 from typing import Iterable
@@ -8,7 +9,7 @@ from typing import Iterable
 import requests
 import telebot
 from telebot.apihelper import ApiTelegramException
-from telebot.types import InlineKeyboardButton, InlineKeyboardMarkup
+from telebot.types import InlineKeyboardButton, InlineKeyboardMarkup, InputFile
 
 from ..aliexpress import Product
 from ..config import Market, Target
@@ -88,12 +89,14 @@ class TelegramPublisher:
                 raise PublishError(f"Telegram {chat_id}: {exc}") from exc
         raise PublishError(f"Telegram {chat_id}: gave up after retries")
 
-    def publish_video(self, chat_id: str, video_url: str, caption: str, link: str, button: str) -> str:
-        """Send an mp4 by URL (Telegram fetches up to 20MB itself); on a rate limit wait and retry."""
+    def publish_video(self, chat_id: str, video: str | bytes, caption: str, link: str, button: str) -> str:
+        """Send an mp4 by URL (Telegram fetches up to 20MB itself) or a finished reel; on a rate limit wait and retry."""
+        size = {"width": 1080, "height": 1920} if isinstance(video, bytes) else {}
         for attempt in range(3):
             try:
                 message = self._bot.send_video(
-                    chat_id=chat_id, video=video_url, caption=caption, supports_streaming=True,
+                    chat_id=chat_id, caption=caption, supports_streaming=True, **size,
+                    video=InputFile(io.BytesIO(video), "reel.mp4") if isinstance(video, bytes) else video,
                     reply_markup=_keyboard(link, button), disable_notification=True,
                 )
                 return str(message.message_id)
@@ -148,7 +151,7 @@ class TelegramPlatform(Platform):
         args = (text, product.promotion_link, button_text(market))
         return video_or_image(
             product, f"Telegram {target.target_id}",
-            lambda: self.client.publish_video(target.target_id, product.video_url, *args),
+            lambda: self.client.publish_video(target.target_id, product.video_file or product.video_url, *args),
             lambda: self.client.publish(target.target_id, product.image_url, *args))
 
     def followers(self, target: Target) -> int | None:

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field, fields
-from datetime import datetime, time
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any, Mapping
 from zoneinfo import ZoneInfo
@@ -48,6 +48,13 @@ MAIN = "main"
 # Tracking ids that already exist in the AliExpress account; the API refuses unknown ones and can't create them.
 # A channel's own tracking id wins over these; other platforms use ALI_TRACKING_ID.
 PLATFORM_TRACKING: dict[str, str] = {"telegram": "telegram"}
+
+# Two-week test on the Facebook pages: every other post carries the product link in its text instead of in the
+# first comment. Those links use a tracking id of their own, so AliExpress's portal shows clicks per group.
+LINK_TEST_TRACKING = "new010925"
+LINK_TEST_UNTIL = date(2027, 1, 12)  # first day without the test
+
+REEL_PLATFORMS = ("telegram", "facebook")
 
 # Channel category -> AliExpress first-level category ids (from aliexpress.affiliate.category.get).
 CATEGORIES: dict[str, tuple[str, ...]] = {
@@ -93,6 +100,7 @@ class Secrets:
     log_dir: str
     pinterest_app_id: str | None = None
     pinterest_app_secret: str | None = None
+    github_token: str | None = None  # renders the reels
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = BASE_DIR / ".env") -> "Secrets":
@@ -116,6 +124,7 @@ class Secrets:
             log_dir=os.getenv("LOG_DIR", str(BASE_DIR / "logs")),
             pinterest_app_id=os.getenv("PINTEREST_APP_ID") or None,
             pinterest_app_secret=os.getenv("PINTEREST_APP_SECRET") or None,
+            github_token=os.getenv("GITHUB_TOKEN") or None,
         )
 
 
@@ -138,6 +147,7 @@ class Tuning:
     max_discount: int = 80               # percent; higher is usually a new-user-only price
     target_price_min: int = 20           # US dollars; products in this range are posted first
     target_price_max: int = 60           # 0 = no preferred range
+    reel_every: int = 3                  # every n-th post of a channel on a platform is a made reel; 0 = none
     facebook_posts_per_day: int = 3      # per page, spread evenly; 0 = no limit
     hot_products_enabled: bool = True
     backup_enabled: bool = True
@@ -202,6 +212,8 @@ SETTING_FIELDS: tuple[SettingField, ...] = (
     SettingField("openai_model", "מודל OpenAI", str, "למשל gpt-4o-mini"),
     SettingField("facebook_posts_per_day", "פוסטים ביום לכל עמוד פייסבוק", int,
                  "מתפזרים לאורך היממה: 3 = לכל היותר פוסט כל 8 שעות. 0 = בלי הגבלה", 0, 48),
+    SettingField("reel_every", "סרטון אחד מכל כמה פוסטים", int,
+                 "סרטון עם מוזיקה שנוצר ב-GitHub, בכל ערוץ ובכל פלטפורמה בנפרד. 0 = בלי סרטונים", 0, 100),
     SettingField("hot_products_enabled", "מוצרים חמים", bool, "מוצרים עם עמלה מוגדלת קודם", group="filters"),
     SettingField("min_rating", "דירוג מינימלי", float, "מתוך 5", 0, 5, group="filters"),
     SettingField("min_sales", "מכירות מינימליות", int, "", 0, 1_000_000, group="filters"),
