@@ -70,5 +70,5 @@ def test_instagram_includes_link_text():
 
 def test_every_market_has_labels():
     from alitrends.panel.app import LANGUAGE_LABELS
-    from alitrends.render import LABELS
-    assert set(MARKETS) == set(LABELS) == set(LANGUAGE_LABELS)
+    from alitrends.render import LABELS, TELEGRAM_INVITES
+    assert set(MARKETS) == set(LABELS) == set(TELEGRAM_INVITES) == set(LANGUAGE_LABELS)

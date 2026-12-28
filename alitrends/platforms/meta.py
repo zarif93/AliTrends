@@ -14,7 +14,7 @@ import requests
 
 from ..aliexpress import Product
 from ..config import Market, Target
-from ..render import link_comment
+from ..render import link_comment, telegram_invite
 from .base import Platform, PublishError, TokenInfo, graph_json, video_or_image
 from .telegram import jpeg_url
 
@@ -120,13 +120,17 @@ class FacebookPlatform(Platform):
         post_id = video_or_image(product, prefix,
                                  lambda: post("videos", {"file_url": product.video_url, "description": text}),
                                  lambda: post("photos", {"url": product.image_url, "message": text}))
-        self._comment_link(post_id, token, prefix, link_comment(product, market))
+        self._comment_link(post_id, token, prefix, link_comment(product, market), telegram_invite(market))
         return post_id
 
-    def _comment_link(self, post_id: str, token: str, prefix: str, message: str) -> None:
-        """The link lives in the first comment; a post that still has none after the retries is taken down again."""
+    def _comment_link(self, post_id: str, token: str, prefix: str, link: str, invite: str) -> None:
+        """The link lives in the first comment; a post that still has none after the retries is taken down again.
+
+        The last try leaves the Telegram invite out, so a post is never lost because of it.
+        """
         session = self.accounts.session
         for wait in (*COMMENT_RETRY_WAITS, None):
+            message = link if wait is None else f"{link}\n\n{invite}"
             try:
                 graph_json(session, "POST", f"{GRAPH_URL}/{post_id}/comments", prefix,
                            data={"message": message, "access_token": token})

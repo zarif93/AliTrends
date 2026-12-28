@@ -56,7 +56,8 @@ def test_facebook_publish_uses_page_token_and_comments_the_link():
     photo, comment = session.calls[-2], session.calls[-1]
     assert photo[2]["data"]["access_token"] == "ptok"
     assert comment[1].endswith("/page1_9/comments")
-    assert comment[2]["data"]["message"] == "🛒 View deal 👉 https://s.click/e/x"
+    assert comment[2]["data"]["message"] == ("🛒 View deal 👉 https://s.click/e/x\n\n"
+                                              "📲 Join us on Telegram: https://t.me/AliTrends_Aliexpress")
 
 
 def test_facebook_post_without_link_comment_is_removed():
@@ -68,7 +69,9 @@ def test_facebook_post_without_link_comment_is_removed():
         FacebookPlatform(accounts, waits.append).publish(Target(1, 1, "facebook", "page1"), PRODUCT, "t", MARKET)
     assert session.calls[-1][0] == "DELETE"
     assert waits == list(COMMENT_RETRY_WAITS)
-    assert sum(url.endswith("/comments") for _, url, _ in session.calls) == len(waits) + 1
+    tries = [kw["data"]["message"] for _, url, kw in session.calls if url.endswith("/comments")]
+    assert len(tries) == len(waits) + 1
+    assert all("t.me/" in m for m in tries[:-1]) and "t.me/" not in tries[-1]  # last try: the product link alone
 
 
 def test_facebook_comment_is_retried_until_the_video_is_ready():

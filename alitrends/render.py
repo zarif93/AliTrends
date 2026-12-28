@@ -42,6 +42,17 @@ LABELS: dict[str, dict[str, str]] = {
     "Portuguese": {"instead": "antes {old}", "sold": "{n} vendidos", "button": "🛒 Ver oferta", "link": "👉"},
 }
 
+# The Telegram channel of each language, and how its Facebook page invites people to it.
+TELEGRAM_INVITES: dict[str, tuple[str, str]] = {
+    "English": ("Join us on Telegram", "AliTrends_Aliexpress"),
+    "Hebrew": ("הצטרפו אלינו בטלגרם", "alitrends_aliexpress_he"),
+    "Arabic": ("انضموا إلينا على تيليجرام", "AliTrends_Aliexpress_arabic"),
+    "French": ("Rejoignez-nous sur Telegram", "alitrends_aliexpress_fr"),
+    "Spanish": ("Únete a nosotros en Telegram", "alitrends_aliexpress_sp"),
+    "Russian": ("Присоединяйтесь к нам в Telegram", "alitrends_aliexpress_ru"),
+    "Portuguese": ("Junte-se a nós no Telegram", "alitrends_aliexpress_por"),
+}
+
 
 def money(amount: Decimal, currency: str) -> str:
     symbol = CURRENCY_SYMBOLS.get(currency)
@@ -64,6 +75,11 @@ def button_text(market: Market) -> str:
 def link_comment(product: Product, market: Market) -> str:
     """The comment that carries the link on platforms that keep it out of the post itself."""
     return f"{button_text(market)} {LABELS[market.language]['link']} {product.promotion_link}"
+
+
+def telegram_invite(market: Market) -> str:
+    text, username = TELEGRAM_INVITES[market.language]
+    return f"📲 {text}: https://t.me/{username}"
 
 
 def deal_lines(product: Product, market: Market) -> list[str]:
