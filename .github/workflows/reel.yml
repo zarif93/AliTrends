@@ -1,0 +1,36 @@
+name: reel
+run-name: reel ${{ inputs.id }}
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Name of the finished file (letters, digits, - and _)
+        required: true
+      payload:
+        description: JSON described in reels/render.py
+        required: true
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libfribidi0
+      - run: pip install --quiet --break-system-packages pillow==12.0.0
+      - name: Render
+        env:  # inputs go through the environment, never into the shell text
+          PAYLOAD: ${{ inputs.payload }}
+          ID: ${{ inputs.id }}
+        run: |
+          [[ "$ID" =~ ^[A-Za-z0-9_-]{1,60}$ ]] || { echo "bad id"; exit 1; }
+          printf '%s' "$PAYLOAD" > payload.json
+          mkdir out
+          python3 reels/render.py payload.json "out/$ID.mp4"
+          ffprobe -v error -show_entries stream=codec_name,width,height -show_entries format=duration,size -of default=nw=1 "out/$ID.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.id }}
+          path: out/
+          retention-days: 3
