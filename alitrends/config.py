@@ -30,7 +30,7 @@ class Market:
 
 
 # Rough units per US dollar, only for comparing prices across markets; posts show the API's own prices.
-PER_USD: dict[str, float] = {"USD": 1.0, "EUR": 0.93, "ILS": 3.37, "BRL": 5.9}
+PER_USD: dict[str, float] = {"USD": 1.0, "EUR": 0.93, "ILS": 3.37, "BRL": 5.9, "RUB": 93.0}
 
 MARKETS: dict[str, Market] = {
     "English": Market("English", "EN", "US", "USD", "America/New_York"),
@@ -39,7 +39,7 @@ MARKETS: dict[str, Market] = {
     "French": Market("French", "FR", "FR", "EUR", "Europe/Paris", min_discount=0),
     "Spanish": Market("Spanish", "ES", "ES", "EUR", "Europe/Madrid", min_discount=0),
     "Hebrew": Market("Hebrew", "HE", "IL", "ILS", "Asia/Jerusalem", rtl=True),
-    "Russian": Market("Russian", "RU", "IL", "ILS", "Asia/Jerusalem"),  # Russian speakers in Israel, not Russia
+    "Russian": Market("Russian", "RU", "RU", "RUB", "Europe/Moscow"),
 }
 
 MAIN = "main"

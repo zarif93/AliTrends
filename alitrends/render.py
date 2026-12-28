@@ -29,7 +29,7 @@ STYLES: dict[str, PostStyle] = {
     "pinterest": PostStyle(link_in_button=True, limit=500, max_hashtags=5),
 }
 
-CURRENCY_SYMBOLS = {"USD": "$", "ILS": "₪", "EUR": "€", "BRL": "R$", "GBP": "£"}
+CURRENCY_SYMBOLS = {"USD": "$", "ILS": "₪", "EUR": "€", "BRL": "R$", "GBP": "£", "RUB": "₽"}
 
 # Short UI strings per language. {old} = original price, {n} = sales count.
 LABELS: dict[str, dict[str, str]] = {

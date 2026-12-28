@@ -199,3 +199,7 @@ def test_unknown_tracking_id_keeps_a_paying_link(storage):
 
     source = ProductSource(RefusingClient([]), storage, pool_ttl=3600, cooldown_days=7)
     assert source.with_link(make("9"), "nope").promotion_link == "link/default"
+
+
+def test_every_market_currency_converts_to_dollars():
+    assert {m.currency for m in MARKETS.values()} <= set(PER_USD)  # an unknown one would count as dollars
