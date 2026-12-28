@@ -28,12 +28,12 @@ FONT = Path(__file__).with_name("Rubik.ttf")
 MAX_BYTES = 60_000_000
 
 
-def fetch(url: str) -> bytes:
+def fetch(url: str, timeout: int = 60) -> bytes:
     host = urlparse(url).hostname or ""
     if urlparse(url).scheme != "https" or not host.endswith((".alicdn.com", ".aliexpress-media.com", ".aliexpress.com")):
         raise SystemExit(f"refusing to download from {host!r}")
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         data = response.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise SystemExit("file too large")
@@ -198,7 +198,11 @@ class Reel:
 def video_frames(url: str, folder: Path) -> Path | None:
     """The product's own video as square frames; None when it can't be read, so the photos are used."""
     source = folder / "source.mp4"
-    source.write_bytes(fetch(url))
+    try:
+        source.write_bytes(fetch(url, timeout=20))
+    except OSError as exc:  # AliExpress sometimes hands out addresses that only work inside its own network
+        print("product video unavailable, using the photos:", exc)
+        return None
     out = folder / "frames"
     out.mkdir()
     done = subprocess.run(["ffmpeg", "-v", "error", "-i", str(source), "-t", str(TOTAL), "-vf",

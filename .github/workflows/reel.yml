@@ -29,6 +29,7 @@ jobs:
           mkdir out
           python3 reels/render.py payload.json "out/$ID.mp4"
           ffprobe -v error -show_entries stream=codec_name,width,height -show_entries format=duration,size -of default=nw=1 "out/$ID.mp4"
+          ffmpeg -v error -i "out/$ID.mp4" -vf "fps=1/1.5,scale=270:-1,tile=8x1" -frames:v 1 out/preview.jpg
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.id }}

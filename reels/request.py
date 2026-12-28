@@ -45,6 +45,7 @@ def request_reel(token: str, payload: str, name: str, out: Path, timeout: int = 
         archive.raise_for_status()
         with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
             out.write_bytes(z.read(f"{name}.mp4"))
+            out.with_suffix(".jpg").write_bytes(z.read("preview.jpg"))  # a strip of frames, to check the result
         return out
     raise TimeoutError("reel was not ready in time")
 
