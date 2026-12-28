@@ -22,7 +22,7 @@ class Market:
     """How a content language maps onto AliExpress: shipping country, currency and title language."""
     language: str      # human name used in prompts and env keys, e.g. "Hebrew"
     api_language: str  # AliExpress target_language
-    country: str       # AliExpress ship_to_country (affects availability and link validity)
+    country: str | None  # AliExpress ship_to_country (affects availability and link validity); None = worldwide
     currency: str      # AliExpress target_currency
     timezone: str      # where the audience lives; active hours are evaluated here
     rtl: bool = False
@@ -39,7 +39,8 @@ MARKETS: dict[str, Market] = {
     "French": Market("French", "FR", "FR", "EUR", "Europe/Paris", min_discount=0),
     "Spanish": Market("Spanish", "ES", "ES", "EUR", "Europe/Madrid", min_discount=0),
     "Hebrew": Market("Hebrew", "HE", "IL", "ILS", "Asia/Jerusalem", rtl=True),
-    "Russian": Market("Russian", "RU", "RU", "RUB", "Europe/Moscow"),
+    # Russian speakers anywhere: no destination country, prices in dollars.
+    "Russian": Market("Russian", "RU", None, "USD", "Europe/Moscow"),
 }
 
 MAIN = "main"

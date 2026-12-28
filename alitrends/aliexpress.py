@@ -164,7 +164,7 @@ class AliExpressClient:
             return url
 
     def product_detail(self, product_id: str, *, language: str = "EN", currency: str = "USD",
-                       country: str = "US", tracking_id: str | None = None) -> Product | None:
+                       country: str | None = "US", tracking_id: str | None = None) -> Product | None:
         """One product by id, priced for a market (aliexpress.affiliate.productdetail.get)."""
         result = self.call("aliexpress.affiliate.productdetail.get", product_ids=product_id,
                            target_language=language, target_currency=currency, country=country,
@@ -199,7 +199,7 @@ class AliExpressClient:
         return self._query("aliexpress.affiliate.hotproduct.query", hot=True, **kwargs)
 
     def _query(self, method: str, *, hot: bool, category_ids: Iterable[str] = (), keywords: str | None = None,
-               language: str = "EN", currency: str = "USD", country: str = "US",
+               language: str = "EN", currency: str = "USD", country: str | None = "US",
                sort: str = "LAST_VOLUME_DESC", page: int = 1, page_size: int = 50,
                min_price: float | None = None, max_price: float | None = None) -> list[Product]:
         result = self.call(

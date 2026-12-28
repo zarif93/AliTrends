@@ -7,7 +7,7 @@
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <label>שפה (קובעת מדינת משלוח, מטבע ושפת הפוסט)
       <select name="language" required>
-        {% for lang, m in markets.items() %}<option value="{{ lang }}">{{ LANGUAGE_LABELS[lang] }} · {{ m.country }} · {{ m.currency }}</option>{% endfor %}
+        {% for lang, m in markets.items() %}<option value="{{ lang }}">{{ LANGUAGE_LABELS[lang] }} · {{ m.country or "כל העולם" }} · {{ m.currency }}</option>{% endfor %}
       </select>
     </label>
     <label>קטגוריה
